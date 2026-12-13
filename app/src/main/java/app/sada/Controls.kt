@@ -53,6 +53,7 @@ class Controls @Inject constructor() {
             bands = bands.toMutableList().also { it[i] = it[i].first to eq.getBandLevel(i.toShort())/100f }
         }.onFailure { audioSession(0) }
     }
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun silence() {
         val p = engine ?: return
         p.skipSilenceEnabled = !p.skipSilenceEnabled

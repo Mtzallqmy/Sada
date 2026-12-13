@@ -52,9 +52,18 @@ class MainActivity : ComponentActivity() {
                     incoming = emptyList()
                 }
             }
-            MaterialTheme(colorScheme = darkColorScheme(
+            val prefs = remember { getSharedPreferences("appearance",MODE_PRIVATE) }
+            var theme by remember { mutableIntStateOf(prefs.getInt("theme",0)) }
+            var menu by remember { mutableStateOf(false) }
+            SideEffect {
+                androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).isAppearanceLightStatusBars = theme==1
+            }
+            MaterialTheme(colorScheme = if(theme==1) lightColorScheme(
+                primary=Color(0xFF6235BB), secondary=Color(0xFF00687A),
+                surface=Color(0xFFF8FAFC),onSurface=Color(0xFF0B1020)
+            ) else darkColorScheme(
                 primary = Color(0xFF22D3EE), secondary = Color(0xFFB9A2FF),
-                surface = Color(0xFF0B1020), onSurface = Color(0xFFF8FAFC)
+                surface = if(theme==2) Color.Black else Color(0xFF0B1020), onSurface = Color(0xFFF8FAFC)
             )) {
                 if (pip && s.video) {
                     AndroidView(factory={ PlayerView(it).apply { useController=false } },
@@ -65,8 +74,20 @@ class MainActivity : ComponentActivity() {
                         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("صدى  Sada", style = MaterialTheme.typography.headlineSmall,
+                            Text(label("صدى","Sada"), style = MaterialTheme.typography.headlineSmall,
                                 color = MaterialTheme.colorScheme.primary)
+                            Box {
+                                TextButton(onClick={menu=true}) { Text(label("المظهر","Theme")) }
+                                DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
+                                    listOf(label("ليلي","Midnight"),label("فاتح","Light"),"AMOLED").forEachIndexed { i,name ->
+                                        DropdownMenuItem(text={Text(name)},onClick={
+                                            theme=i
+                                            prefs.edit().putInt("theme",i).apply()
+                                            menu=false
+                                        })
+                                    }
+                                }
+                            }
                             Button(onClick = { page=0; picker.launch(arrayOf("audio/*","video/*")) },
                                 enabled = !s.busy && s.player != null) { Text(stringResource(R.string.open)) }
                         }
@@ -83,6 +104,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        androidx.activity.compose.BackHandler(enabled=page!=0) { page=0 }
                         if (page==1) Shelf(model) { page=0 }
                         else if (s.items.isEmpty()) {
                             Spacer(Modifier.height(64.dp))
@@ -138,7 +160,7 @@ private fun PlayerPanel(s: Screen) {
             }
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF191F39))) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                 Column(Modifier.padding(16.dp)) {
                     Dial(R.string.speed,s.speed,.25f..4f) {
                         p.playbackParameters = PlaybackParameters(QueuePolicy.parameter(it),s.pitch)
@@ -159,7 +181,7 @@ private fun PlayerPanel(s: Screen) {
                 p.seekToDefaultPosition(index)
                 p.prepare()
                 p.play()
-            }.padding(vertical = 16.dp), color = if (selected) MaterialTheme.colorScheme.primary else Color.White)
+            }.padding(vertical = 16.dp), color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
         }
     }
 }
