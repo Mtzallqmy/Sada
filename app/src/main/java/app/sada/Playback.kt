@@ -71,6 +71,7 @@ class Playback : MediaSessionService(), Player.Listener {
                 Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAYBACK_STATE_CHANGED)) save()
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onAudioSessionIdChanged(audioSessionId: Int) = controls.audioSession(audioSessionId)
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = controls.transition(reason)
     override fun onPlaybackStateChanged(playbackState: Int) { if (playbackState == Player.STATE_ENDED) controls.tracks = 0 }

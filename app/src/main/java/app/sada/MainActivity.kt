@@ -31,9 +31,9 @@ class MainActivity : ComponentActivity() {
 
     private var pip by mutableStateOf(false)
 
-    override fun onPictureInPictureModeChanged(active: Boolean, config: android.content.res.Configuration) {
-        super.onPictureInPictureModeChanged(active,config)
-        pip = active
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode,newConfig)
+        pip = isInPictureInPictureMode
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
