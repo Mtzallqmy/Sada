@@ -26,7 +26,7 @@ dependencies {
  implementation 'androidx.room:room-ktx:2.7.2'
  kapt 'androidx.room:room-compiler:2.7.2'
  implementation 'com.google.dagger:hilt-android:2.56.2'
- kapt 'com.google.dagger:hilt-compiler:2.56.2'
+ kapt 'com.google.dagger:hilt-compiler:2.61'
  ['exoplayer','session','ui'].each { implementation "androidx.media3:media3-$it:1.7.1" }
  testImplementation 'junit:junit:4.13.2'
  androidTestImplementation 'androidx.test.ext:junit:1.2.1'
