@@ -17,4 +17,4 @@ Select up to 200 distinct audio/video files with Android's document picker. A su
 
 ## Acceptance gates
 
-The JVM tests cover queue policy only. DecodeTest writes a one-second PCM WAV and checks ExoPlayer reaches the expected end position. It cannot verify audible output, document import, the service or headphones. CI targets API 26 and 35 emulators and includes PR dependency review where enabled. Do not publish until all phases pass, including real devices, background playback, audio routing, RTL, efficiency, license and security reviews. No signing job is configured.
+The JVM tests cover queue policy only. DecodeTest writes a one-second PCM WAV and checks ExoPlayer reaches the expected end position. A second test opens a debug-only fixture URI through MediaController and checks the service starts and finishes playback. Neither test verifies audible output, document import or headphones. CI targets API 26 and 35 emulators and includes PR dependency review where enabled. Do not publish until all phases pass, including real devices, background playback, audio routing, RTL, efficiency, license and security reviews. No signing job is configured.
