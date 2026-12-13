@@ -29,6 +29,13 @@ import androidx.compose.ui.semantics.semantics
 class MainActivity : ComponentActivity() {
     private val model by viewModels<PlayerModel>()
 
+    private var pip by mutableStateOf(false)
+
+    override fun onPictureInPictureModeChanged(active: Boolean, config: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(active,config)
+        pip = active
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
@@ -37,11 +44,22 @@ class MainActivity : ComponentActivity() {
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
                 model.load(it)
             }
+            var page by remember { mutableIntStateOf(0) }
+            var incoming by remember { mutableStateOf(if (savedInstanceState == null) runCatching { intent.incoming() }.getOrDefault(emptyList()) else emptyList()) }
+            LaunchedEffect(s.busy,s.player) {
+                if (!s.busy && s.player != null && incoming.isNotEmpty()) {
+                    model.load(incoming,true)
+                    incoming = emptyList()
+                }
+            }
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Color(0xFF22D3EE), secondary = Color(0xFFB9A2FF),
                 surface = Color(0xFF0B1020), onSurface = Color(0xFFF8FAFC)
             )) {
-                Surface(Modifier.fillMaxSize()) {
+                if (pip && s.video) {
+                    AndroidView(factory={ PlayerView(it).apply { useController=false } },
+                        modifier=Modifier.fillMaxSize(),update={ it.player=s.player },onRelease={it.player=null})
+                } else Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -49,15 +67,39 @@ class MainActivity : ComponentActivity() {
                             horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("صدى  Sada", style = MaterialTheme.typography.headlineSmall,
                                 color = MaterialTheme.colorScheme.primary)
-                            Button(onClick = { picker.launch(arrayOf("audio/*","video/*")) },
+                            Button(onClick = { page=0; picker.launch(arrayOf("audio/*","video/*")) },
                                 enabled = !s.busy && s.player != null) { Text(stringResource(R.string.open)) }
                         }
                         s.error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
                         if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        if (s.items.isEmpty()) {
+                        val pages = listOf(label("المشغّل","Player"),label("المكتبة","Library")) +
+                            if (s.items.isEmpty()) emptyList() else listOf(label("المؤقت","Timer"),label("الصوت","Studio"),label("التحرير","Edit"))
+                        Options(pages,page) { page=it }
+                        if (page != 0 && s.items.isNotEmpty()) {
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                                Text(s.items.getOrNull(s.index).orEmpty(),Modifier.weight(1f).clickable { page=0 },maxLines=1,overflow=TextOverflow.Ellipsis)
+                                TextButton(onClick={s.player?.let { if(it.isPlaying) it.pause() else it.play() }}) {
+                                    Text(stringResource(if(s.playing) R.string.pause else R.string.play))
+                                }
+                            }
+                        }
+                        if (page==1) Shelf(model) { page=0 }
+                        else if (s.items.isEmpty()) {
                             Spacer(Modifier.height(64.dp))
                             Text(stringResource(R.string.welcome))
-                        } else PlayerPanel(s)
+                        } else when(page) {
+                            2 -> TimerPanel(model.controls)
+                            3 -> Studio(s,model.controls)
+                            4 -> Editor(s)
+                            else -> {
+                                if (s.video && packageManager.hasSystemFeature("android.software.picture_in_picture")) {
+                                    TextButton(onClick={ runCatching { enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().build()) } }) {
+                                        Text(label("نافذة عائمة","Picture in picture"))
+                                    }
+                                }
+                                PlayerPanel(s)
+                            }
+                        }
                     }
                 }
             }

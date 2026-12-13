@@ -31,7 +31,7 @@ data class Screen(
 
 @HiltViewModel
 class PlayerModel @Inject constructor(
-    @ApplicationContext context: Context, private val storage: Storage
+    @ApplicationContext context: Context, val controls: Controls, private val storage: Storage
 ) : ViewModel(), Player.Listener {
     val state = MutableStateFlow(Screen())
     private val connection = MediaController.Builder(context,
@@ -54,13 +54,13 @@ class PlayerModel @Inject constructor(
         }, androidx.core.content.ContextCompat.getMainExecutor(context))
     }
 
-    fun load(uris: List<Uri>?) {
+    fun load(uris: List<Uri>?, temporary: Boolean = false) {
         val p = state.value.player ?: return
         if (uris != null && (uris.isEmpty() || state.value.busy)) return
         state.value = state.value.copy(busy = true, error = null)
         viewModelScope.launch {
             try {
-                val q = if (uris == null) storage.restore() else storage.select(uris)
+                val q = if (uris == null) storage.restore() else storage.select(uris,temporary)
                 if (q != null) {
                     p.setMediaItems(q.items.map {
                         MediaItem.Builder().setMediaId(it.uri).setUri(it.uri)

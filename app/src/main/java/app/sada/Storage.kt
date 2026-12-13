@@ -64,25 +64,20 @@ class Storage @Inject constructor(@ApplicationContext private val context: Conte
             Cursor(state[current].orEmpty(), state[time] ?: 0))
     }
 
-    suspend fun select(uris: List<Uri>): Queue? = withContext(Dispatchers.IO) {
+    suspend fun select(uris: List<Uri>, temporary: Boolean = false): Queue? = withContext(Dispatchers.IO) {
         val entries = uris.distinct().take(QueuePolicy.LIMIT).mapNotNull { uri ->
             if (!QueuePolicy.allowed(uri.toString())) return@mapNotNull null
             runCatching {
                 val type = resolver.getType(uri).orEmpty()
-                require(type.startsWith("audio/") || type.startsWith("video/"))
+                require(type == "application/ogg" || type.startsWith("audio/") || type.startsWith("video/"))
                 val title = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null,null,null)
                     ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                resolver.takePersistableUriPermission(uri,read)
+                if (!temporary) resolver.takePersistableUriPermission(uri,read)
                 Entry(uri.toString(), (title ?: uri.lastPathSegment.orEmpty()).take(180))
             }.getOrNull()
         }
         val queue = QueuePolicy.restore(entries,null) ?: return@withContext null
-        val old = dao.list()
-        dao.replace(queue.items.mapIndexed { i,e -> Track(i,e.uri,e.title) })
-        val keep = queue.items.map { it.uri }.toSet()
-        old.filterNot { it.uri in keep }.forEach {
-            runCatching { resolver.releasePersistableUriPermission(it.uri.toUri(),read) }
-        }
+        if (!temporary) dao.replace(queue.items.mapIndexed { i,e -> Track(i,e.uri,e.title) })
         queue
     }
 }

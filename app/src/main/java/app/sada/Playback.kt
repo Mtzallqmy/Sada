@@ -14,6 +14,8 @@ import kotlinx.coroutines.channels.Channel
 @AndroidEntryPoint
 class Playback : MediaSessionService(), Player.Listener {
     @Inject lateinit var storage: Storage
+    @Inject lateinit var controls: Controls
+    private var ticker: Job? = null
     private lateinit var engine: ExoPlayer
     private lateinit var session: MediaSession
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -27,6 +29,8 @@ class Playback : MediaSessionService(), Player.Listener {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+        controls.attach(engine)
+        ticker = scope.launch { while (isActive) { controls.tick(); delay(if (controls.segment != null) 60L else 250L) } }
         engine.addListener(this)
         session = MediaSession.Builder(this, engine)
             .setCallback(object : MediaSession.Callback {
@@ -67,10 +71,15 @@ class Playback : MediaSessionService(), Player.Listener {
                 Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAYBACK_STATE_CHANGED)) save()
     }
 
+    override fun onAudioSessionIdChanged(audioSessionId: Int) = controls.audioSession(audioSessionId)
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = controls.transition(reason)
+    override fun onPlaybackStateChanged(playbackState: Int) { if (playbackState == Player.STATE_ENDED) controls.tracks = 0 }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
         heartbeat?.cancel()
+        ticker?.cancel()
+        controls.detach()
         save()
         saves.close()
         engine.removeListener(this)
