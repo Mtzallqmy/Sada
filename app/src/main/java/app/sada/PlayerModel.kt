@@ -20,6 +20,7 @@ data class Screen(
     val items: List<String> = emptyList(),
     val index: Int = 0,
     val playing: Boolean = false,
+    val video: Boolean = false,
     val speed: Float = 1f,
     val pitch: Float = 1f,
     val audioOnly: Boolean = false,
@@ -85,6 +86,7 @@ class PlayerModel @Inject constructor(
         state.value = state.value.copy(
             items = List(p.mediaItemCount) { p.getMediaItemAt(it).mediaMetadata.title.toString() },
             index = p.currentMediaItemIndex, playing = p.isPlaying,
+            video = p.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO),
             speed = p.playbackParameters.speed, pitch = p.playbackParameters.pitch,
             shuffle = p.shuffleModeEnabled, repeat = p.repeatMode,
             audioOnly = C.TRACK_TYPE_VIDEO in p.trackSelectionParameters.disabledTrackTypes,

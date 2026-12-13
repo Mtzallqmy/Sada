@@ -21,6 +21,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.*
 import androidx.media3.ui.PlayerView
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.delay
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -28,7 +31,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent {
             val s by model.state.collectAsState()
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
@@ -70,11 +73,12 @@ private fun PlayerPanel(s: Screen) {
         item {
             Text(s.items.getOrNull(s.index).orEmpty(), style = MaterialTheme.typography.titleLarge,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            AndroidView(factory = { PlayerView(it).apply {
-                controllerShowTimeoutMs = 0
-                controllerHideOnTouch = false
-            } }, update = { it.player = p }, onRelease = { it.player = null },
-                modifier = Modifier.fillMaxWidth().height(if (s.audioOnly) 130.dp else 240.dp))
+            if (s.video && !s.audioOnly) {
+                AndroidView(factory = { PlayerView(it).apply { useController = false } },
+                    update = { it.player = p }, onRelease = { it.player = null },
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f/9f))
+            }
+            Transport(s)
         }
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -124,4 +128,56 @@ private fun Dial(label: Int, value: Float, range: ClosedFloatingPointRange<Float
     Text(stringResource(label) + "   %.2f×".format(draft ?: value))
     Slider((draft ?: value).coerceIn(range), { draft = it }, valueRange = range,
         onValueChangeFinished = { draft?.let(change); draft = null })
+}
+
+private fun clock(ms: Long): String {
+    val seconds = ms.coerceAtLeast(0) / 1000
+    return "%d:%02d".format(seconds / 60, seconds % 60)
+}
+
+@Composable
+private fun Transport(s: Screen) {
+    val p = s.player ?: return
+    var time by remember(p,s.index) { mutableLongStateOf(p.currentPosition) }
+    var duration by remember(p,s.index) { mutableLongStateOf(p.duration) }
+    var preview by remember(p,s.index) { mutableStateOf<Float?>(null) }
+    LaunchedEffect(p,s.index,s.playing) {
+        while (p.isConnected) {
+            time = p.currentPosition
+            duration = p.duration
+            delay(if (p.isPlaying) 500L else 1200L)
+        }
+    }
+    val seekLabel = stringResource(R.string.seek)
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        if (duration > 0) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(clock(preview?.toLong() ?: time))
+                Text(clock(duration))
+            }
+            Slider(value = preview ?: time.toFloat().coerceIn(0f,duration.toFloat()),
+                onValueChange = { preview = it }, valueRange = 0f..duration.toFloat(),
+                modifier = Modifier.semantics { contentDescription = seekLabel },
+                onValueChangeFinished = {
+                    preview?.let { time = it.toLong(); p.seekTo(time) }
+                    preview = null
+                })
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { p.seekToPreviousMediaItem() }, enabled = p.hasPreviousMediaItem()) {
+                Text(stringResource(R.string.previous))
+            }
+            Button(onClick = {
+                if (p.isPlaying) p.pause() else {
+                    if (p.playbackState == Player.STATE_ENDED) p.seekToDefaultPosition()
+                    if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                    p.play()
+                }
+            }) { Text(stringResource(if (s.playing) R.string.pause else R.string.play)) }
+            TextButton(onClick = { p.seekToNextMediaItem() }, enabled = p.hasNextMediaItem()) {
+                Text(stringResource(R.string.next))
+            }
+        }
+    }
 }

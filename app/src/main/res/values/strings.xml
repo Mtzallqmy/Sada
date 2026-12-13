@@ -13,4 +13,9 @@
     <string name="one">Repeat one</string>
     <string name="all">Repeat all</string>
     <string name="reset">Reset</string>
+    <string name="previous">Previous</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="next">Next</string>
+    <string name="seek">Seek</string>
 </resources>
