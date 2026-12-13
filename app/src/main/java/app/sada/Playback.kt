@@ -1,0 +1,81 @@
+package app.sada
+
+import androidx.media3.common.*
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+
+@AndroidEntryPoint
+class Playback : MediaSessionService(), Player.Listener {
+    @Inject lateinit var storage: Storage
+    private lateinit var engine: ExoPlayer
+    private lateinit var session: MediaSession
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val saves = Channel<Cursor>(Channel.CONFLATED)
+    private var heartbeat: Job? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        engine = ExoPlayer.Builder(this)
+            .setAudioAttributes(AudioAttributes.DEFAULT, true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .build()
+        engine.addListener(this)
+        session = MediaSession.Builder(this, engine)
+            .setCallback(object : MediaSession.Callback {
+                override fun onAddMediaItems(
+                    mediaSession: MediaSession, controller: MediaSession.ControllerInfo,
+                    mediaItems: List<MediaItem>
+                ): ListenableFuture<List<MediaItem>> {
+                    if (controller.uid != applicationInfo.uid || mediaItems.size > QueuePolicy.LIMIT ||
+                        mediaItems.any { !QueuePolicy.allowed(it.mediaId) }) {
+                        return Futures.immediateFailedFuture(SecurityException())
+                    }
+                    return Futures.immediateFuture(mediaItems.map {
+                        MediaItem.Builder().setUri(it.mediaId).setMediaId(it.mediaId)
+                            .setMediaMetadata(it.mediaMetadata).build()
+                    })
+                }
+            }).build()
+        scope.launch {
+            for (cursor in saves) {
+                try { storage.checkpoint(cursor) } catch (_: java.io.IOException) { }
+            }
+        }
+        heartbeat = scope.launch {
+            while (isActive) {
+                delay(5000)
+                if (engine.isPlaying) save()
+            }
+        }
+    }
+
+    private fun save() {
+        val id = engine.currentMediaItem?.mediaId ?: return
+        saves.trySend(Cursor(id, if (engine.playbackState == Player.STATE_ENDED) 0 else engine.currentPosition))
+    }
+
+    override fun onEvents(player: Player, events: Player.Events) {
+        if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_POSITION_DISCONTINUITY,
+                Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAYBACK_STATE_CHANGED)) save()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    override fun onDestroy() {
+        heartbeat?.cancel()
+        save()
+        saves.close()
+        engine.removeListener(this)
+        session.release()
+        engine.release()
+        super.onDestroy()
+    }
+}

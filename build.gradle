@@ -1,0 +1,9 @@
+buildscript {
+ repositories { google { content { includeGroupByRegex "com[.]android.*|androidx.*|com[.]google[.]testing.*" } }; mavenCentral() }
+ dependencies {
+  classpath 'com.android.tools.build:gradle:8.10.1'
+  classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.21'
+  classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.1.21'
+  classpath 'com.google.dagger:hilt-android-gradle-plugin:2.56.2'
+ }
+}

@@ -1,0 +1,16 @@
+<resources>
+    <string name="connection_error">Playback service unavailable. Reopen Sada.</string>
+    <string name="import_error">Some files were skipped. Select up to 200 different audio or video documents with persistent access.</string>
+    <string name="decode_error">Cannot play this file. Check access or try another format.</string>
+    <string name="open">Choose files</string>
+    <string name="welcome">Choose audio or video to start listening</string>
+    <string name="queue">Play queue</string>
+    <string name="music">Audio only</string>
+    <string name="speed">Speed</string>
+    <string name="pitch">Pitch</string>
+    <string name="shuffle">Shuffle</string>
+    <string name="off">Repeat off</string>
+    <string name="one">Repeat one</string>
+    <string name="all">Repeat all</string>
+    <string name="reset">Reset</string>
+</resources>

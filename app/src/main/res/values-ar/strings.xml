@@ -1,0 +1,16 @@
+<resources>
+    <string name="connection_error">تعذّر الاتصال بخدمة التشغيل. أعد فتح صدى.</string>
+    <string name="import_error">تعذّرت إضافة بعض الملفات. اختر حتى ٢٠٠ ملف صوت أو فيديو مختلف يتيح الوصول المستمر.</string>
+    <string name="decode_error">تعذّر التشغيل. تحقّق من إذن الوصول أو جرّب صيغة أخرى.</string>
+    <string name="open">اختيار الملفات</string>
+    <string name="welcome">اختر ملف صوت أو فيديو لبدء الاستماع</string>
+    <string name="queue">قائمة التشغيل</string>
+    <string name="music">صوت فقط</string>
+    <string name="speed">السرعة</string>
+    <string name="pitch">النبرة</string>
+    <string name="shuffle">عشوائي</string>
+    <string name="off">دون تكرار</string>
+    <string name="one">تكرار ملف</string>
+    <string name="all">تكرار الكل</string>
+    <string name="reset">إعادة ضبط</string>
+</resources>

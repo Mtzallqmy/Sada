@@ -1,0 +1,3 @@
+dependencyResolutionManagement { repositories { google { content { includeGroupByRegex "com[.]android.*|androidx.*|com[.]google[.]testing.*" } }; mavenCentral() } }
+rootProject.name="Sada"
+include ":app"
