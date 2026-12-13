@@ -1,0 +1,30 @@
+name: Publish verified Sada 0.2.0 beta
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-0.2.0-beta.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Mtzallqmy/Sada
+      SOURCE: 8d271ed3bd9f67685d112be42412d0db22e45151
+      APK: Sada-0.2.0-beta.apk
+      TAG: v0.2.0-beta
+    steps:
+      - name: Verify tested artifact and publish prerelease
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/$GH_REPO/actions/runs/49161890451 --jq '.head_sha + ":" + .conclusion')" = "$SOURCE:success"
+          gh api repos/$GH_REPO/actions/artifacts/16696088816/zip > package.zip
+          unzip -p package.zip app-preview.apk > "$APK"
+          echo "a8f9cab43e89dcdacbd40a1ce52943cf2abb65990dc2817b3de620d0e38acec2  $APK" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$TAG" "$APK" SHA256SUMS.txt --target "$SOURCE" --prerelease --title "صدى – Sada v0.2.0 Beta" --notes "نسخة تجريبية لأندرويد 8 فأحدث تدعم ARM64 وARMv7. نزّل ملف APK للتثبيت. تشمل مكتبة الوسائط ومؤقت النوم والتشغيل الخلفي وقص الفيديو واستخراج صوت AAC. تستخدم توقيع تطوير وقد يتطلب تغيير التوقيع حذف النسخة وبياناتها."
+          gh release view "$TAG" --json url,isPrerelease,assets
+          gh release download "$TAG" -p "$APK" -D verify
+          (cd verify && sha256sum -c ../SHA256SUMS.txt)
