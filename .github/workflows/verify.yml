@@ -11,7 +11,7 @@ jobs:
         with:
           java-version: '17'
           distribution: temurin
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew testDebugUnitTest lintDebug compileDebugAndroidTestKotlin assemblePreview
       - uses: actions/upload-artifact@v4
         with:
@@ -30,7 +30,7 @@ jobs:
         with:
           java-version: '17'
           distribution: temurin
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
