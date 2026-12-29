@@ -1,10 +1,22 @@
-# Sada · صدى
-Android 8+, offline preview 0.2.0. See [Arabic instructions](README.ar.md).
+# Sada · صدى (v0.3.0 — Android 12+ • 64-bit)
+Offline Arabic-first Material 3 media player, audio DSP studio, sleep timer, and lossless clip trimmer built for **Android 12+ (API 31–36)** and **64-bit (`arm64-v8a`) APKs**. See [Arabic guide](README.ar.md).
 
-Use JDK 17, Android SDK 36 and build tools 35.0.0. Run `./gradlew testDebugUnitTest lintDebug assemblePreview` and `./gradlew connectedDebugAndroidTest` with a disposable emulator. Preview uses app.sada.preview and a local development signature. There is no production signing configuration. A build from a different key requires removing the preview and losing its private data.
+## Build & Verify
+Use JDK 17+ (JVM target 17 configured for Java & Kotlin), Android SDK 36, and build tools 35.0.0:
 
-Compose and Hilt connect PlayerModel to a Media3 session and ExoPlayer service. Select up to 200 documents to replace the persisted Room queue. DataStore records checkpoints. Read grants remain for library access until revoked or app data is cleared. Shared files and MediaStore selections play temporarily. Scanning needs optional media access. External providers may use their own network. Favorites and one bookmark per item are local.
+```bash
+./gradlew testDebugUnitTest lintDebug compileDebugAndroidTestKotlin assemblePreview assembleRelease
+```
 
-The timer uses elapsed realtime in the live service and ends on process death. A track counter includes the current item. The EQ requires Android audio effects support and may reset when the audio session changes. A/B repeat uses polling, not sample accuracy. PiP needs device support. Export copies tracks without transcoding, using a temporary file. Video starts at the preceding keyframe. Only AAC audio and AVC/HEVC video are considered. Non-AAC audio is omitted from video exports. Leave the editor open until completion. Canceled output can be incomplete.
+For instrumentation checks on an API 31+ `x86_64` emulator:
 
-Outstanding: custom software decoders, comprehensive playlists and metadata editing, true multitrack DSP and effects rendering, AI, automotive/casting features, complete visual system and hardware/security/production validation. No release APKs.
+```bash
+./gradlew connectedDebugAndroidTest
+```
+
+## Highlights
+- **Android 12+ & 64-bit Ready**: `minSdk 31`, `targetSdk 36`, `arm64-v8a` ABI packaging with `useLegacyPackaging = false` (16 KB page alignment ready), Android 12+ SplashScreen API, Material You Dynamic Color & monochrome themed icon, predictive back, per-app locale config, and Auto-PiP for active video playback.
+- **Arabic-First Material 3 UI**: 5 curated themes (Sada Midnight, Material You Dynamic, Arabian Emerald, AMOLED Black, Daylight), instant Arabic RTL / System / English language toggle, bottom navigation bar, floating mini-player bar, animated acoustic visualizer, and embedded artwork display.
+- **Smart Library & Custom Playlists**: MediaStore + SAF catalog with search, sorting (newest/name/duration/size), folder browsing, play-all, favorites, and Room-persisted custom playlists (migrated cleanly from DB v1 to v2).
+- **Audio Studio**: 8-preset Equalizer, Bass Boost, Loudness Enhancer, Room Reverb, Speed/Pitch presets & dials, Skip Silence, A–B Loop, and unlimited timestamped & labeled bookmarks per track.
+- **Visual Trim & Export**: Dual-thumb `RangeSlider`, `±1s` fine controls, live clip preview, codec compatibility indicator, and fast stream-copy M4A/MP4 export.

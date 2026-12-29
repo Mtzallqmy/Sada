@@ -1,125 +1,408 @@
 package app.sada
 
+import android.Manifest
+import android.app.PictureInPictureParams
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.*
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.*
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     private val model by viewModels<PlayerModel>()
-
     private var pip by mutableStateOf(false)
+    private var incomingUris by mutableStateOf<List<android.net.Uri>>(emptyList())
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
-        super.onPictureInPictureModeChanged(isInPictureInPictureMode,newConfig)
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         pip = isInPictureInPictureMode
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val received = runCatching { intent.incoming() }.getOrDefault(emptyList())
+        if (received.isNotEmpty()) incomingUris = received
+    }
+
+    private fun buildPipParams(autoEnter: Boolean): PictureInPictureParams =
+        PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+            .setAutoEnterEnabled(autoEnter)
+            .setSeamlessResizeEnabled(true)
+            .build()
+
+    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+        if (savedInstanceState == null) {
+            incomingUris = runCatching { intent.incoming() }.getOrDefault(emptyList())
+        }
+
+        val pipSupported = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
         setContent {
-            val s by model.state.collectAsState()
-            val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
-                model.load(it)
-            }
+            val s by model.state.collectAsStateWithLifecycle()
+            val prefs = remember { getSharedPreferences("appearance", MODE_PRIVATE) }
+            var themeMode by remember { mutableStateOf(SadaThemeMode.fromId(prefs.getInt("theme_v2", 0))) }
+            var language by remember { mutableStateOf(AppLanguage.fromId(prefs.getInt("lang", 0))) }
             var page by remember { mutableIntStateOf(0) }
-            var incoming by remember { mutableStateOf(if (savedInstanceState == null) runCatching { intent.incoming() }.getOrDefault(emptyList()) else emptyList()) }
-            LaunchedEffect(s.busy,s.player) {
-                if (!s.busy && s.player != null && incoming.isNotEmpty()) {
-                    model.load(incoming,true)
-                    incoming = emptyList()
+            var showSettingsSheet by remember { mutableStateOf(false) }
+
+            LaunchedEffect(Unit) {
+                model.controls.seekStepSeconds = prefs.getInt("seek_step", 10)
+            }
+
+            // Android 13+ notification permission prompt once when user starts playing
+            val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+            LaunchedEffect(s.playing) {
+                if (s.playing && Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("notif_asked", false)) {
+                    if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        prefs.edit().putBoolean("notif_asked", true).apply()
+                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                 }
             }
-            val prefs = remember { getSharedPreferences("appearance",MODE_PRIVATE) }
-            var theme by remember { mutableIntStateOf(prefs.getInt("theme",0)) }
-            var menu by remember { mutableStateOf(false) }
-            SideEffect {
-                androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).isAppearanceLightStatusBars = theme==1
+
+            // Android 12+ auto-PiP when video is actively playing
+            LaunchedEffect(s.video, s.playing, s.audioOnly) {
+                if (pipSupported) {
+                    runCatching {
+                        setPictureInPictureParams(buildPipParams(s.video && s.playing && !s.audioOnly))
+                    }
+                }
             }
-            MaterialTheme(colorScheme = if(theme==1) lightColorScheme(
-                primary=Color(0xFF6235BB), secondary=Color(0xFF00687A),
-                surface=Color(0xFFF8FAFC),onSurface=Color(0xFF0B1020)
-            ) else darkColorScheme(
-                primary = Color(0xFF22D3EE), secondary = Color(0xFFB9A2FF),
-                surface = if(theme==2) Color.Black else Color(0xFF0B1020), onSurface = Color(0xFFF8FAFC)
-            )) {
+
+            val pickerReplace = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                if (uris.isNotEmpty()) {
+                    page = 0
+                    model.load(uris)
+                }
+            }
+            val pickerAppend = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                if (uris.isNotEmpty()) model.append(uris)
+            }
+
+            LaunchedEffect(s.busy, s.player, incomingUris) {
+                if (!s.busy && s.player != null && incomingUris.isNotEmpty()) {
+                    model.load(incomingUris, true)
+                    incomingUris = emptyList()
+                    page = 0
+                }
+            }
+
+            SadaAppTheme(
+                themeMode = themeMode,
+                language = language,
+                onLightBarsChange = { light ->
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    controller.isAppearanceLightStatusBars = light
+                    controller.isAppearanceLightNavigationBars = light
+                }
+            ) {
                 if (pip && s.video) {
-                    AndroidView(factory={ PlayerView(it).apply { useController=false } },
-                        modifier=Modifier.fillMaxSize(),update={ it.player=s.player },onRelease={it.player=null})
-                } else Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(label("صدى","Sada"), style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.primary)
-                            Box {
-                                TextButton(onClick={menu=true}) { Text(label("المظهر","Theme")) }
-                                DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
-                                    listOf(label("ليلي","Midnight"),label("فاتح","Light"),"AMOLED").forEachIndexed { i,name ->
-                                        DropdownMenuItem(text={Text(name)},onClick={
-                                            theme=i
-                                            prefs.edit().putInt("theme",i).apply()
-                                            menu=false
-                                        })
+                    AndroidView(
+                        factory = { PlayerView(it).apply { useController = false } },
+                        modifier = Modifier.fillMaxSize(),
+                        update = { it.player = s.player },
+                        onRelease = { it.player = null }
+                    )
+                } else {
+                    BackHandler(enabled = page != 0) { page = 0 }
+
+                    Scaffold(
+                        topBar = {
+                            TopAppBar(
+                                title = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        SadaBrandMark(playing = s.playing, modifier = Modifier.size(28.dp))
+                                        Column {
+                                            Text(
+                                                txt("صدى", "Sada"),
+                                                style = MaterialTheme.typography.titleLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                },
+                                actions = {
+                                    IconButton(onClick = { showSettingsSheet = true }) {
+                                        Icon(
+                                            Icons.Rounded.Palette,
+                                            contentDescription = txt("المظهر والإعدادات", "Appearance & Settings")
+                                        )
+                                    }
+                                    FilledTonalButton(
+                                        onClick = { pickerReplace.launch(arrayOf("audio/*", "video/*")) },
+                                        enabled = !s.busy && s.player != null,
+                                        shape = RoundedCornerShape(14.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                        modifier = Modifier.padding(end = 8.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(stringResource(R.string.open))
+                                    }
+                                },
+                                colors = TopAppBarDefaults.topAppBarColors(
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                )
+                            )
+                        },
+                        bottomBar = {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                if (page != 0 && s.items.isNotEmpty()) {
+                                    MiniPlayerBar(
+                                        s = s,
+                                        onExpand = { page = 0 }
+                                    )
+                                }
+                                NavigationBar(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                ) {
+                                    val destinations = listOf(
+                                        Triple(0, Icons.Rounded.PlayCircle, txt("المشغّل", "Player")),
+                                        Triple(1, Icons.Rounded.LibraryMusic, txt("المكتبة", "Library")),
+                                        Triple(2, Icons.Rounded.Equalizer, txt("الاستوديو", "Studio")),
+                                        Triple(3, Icons.Rounded.Bedtime, txt("المؤقت", "Timer")),
+                                        Triple(4, Icons.Rounded.ContentCut, txt("التحرير", "Edit"))
+                                    )
+                                    destinations.forEach { (idx, icon, labelText) ->
+                                        NavigationBarItem(
+                                            selected = page == idx,
+                                            onClick = { page = idx },
+                                            icon = { Icon(icon, contentDescription = labelText) },
+                                            label = { Text(labelText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                        )
                                     }
                                 }
                             }
-                            Button(onClick = { page=0; picker.launch(arrayOf("audio/*","video/*")) },
-                                enabled = !s.busy && s.player != null) { Text(stringResource(R.string.open)) }
                         }
-                        s.error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
-                        if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        val pages = listOf(label("المشغّل","Player"),label("المكتبة","Library")) +
-                            if (s.items.isEmpty()) emptyList() else listOf(label("المؤقت","Timer"),label("الصوت","Studio"),label("التحرير","Edit"))
-                        Options(pages,page) { page=it }
-                        if (page != 0 && s.items.isNotEmpty()) {
-                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                                Text(s.items.getOrNull(s.index).orEmpty(),Modifier.weight(1f).clickable { page=0 },maxLines=1,overflow=TextOverflow.Ellipsis)
-                                TextButton(onClick={s.player?.let { if(it.isPlaying) it.pause() else it.play() }}) {
-                                    Text(stringResource(if(s.playing) R.string.pause else R.string.play))
+                    ) { innerPadding ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            s.error?.let { errRes ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.WarningAmber, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                        Text(
+                                            stringResource(errRes),
+                                            color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+                            }
+                            if (s.busy) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+
+                            when (page) {
+                                1 -> Shelf(model = model, s = s, onSelect = { page = 0 })
+                                2 -> Studio(s = s, model = model)
+                                3 -> TimerPanel(c = model.controls)
+                                4 -> Editor(s = s, controls = model.controls)
+                                else -> {
+                                    if (s.items.isEmpty()) {
+                                        EmptyStateView(
+                                            icon = Icons.Rounded.GraphicEq,
+                                            title = txt("أهلاً بك في صدى", "Welcome to Sada"),
+                                            subtitle = stringResource(R.string.welcome),
+                                            primaryLabel = stringResource(R.string.open),
+                                            onPrimaryClick = { pickerReplace.launch(arrayOf("audio/*", "video/*")) },
+                                            secondaryLabel = txt("تصفح مكتبة الجهاز", "Browse device library"),
+                                            onSecondaryClick = { page = 1 }
+                                        )
+                                    } else {
+                                        PlayerScreen(
+                                            s = s,
+                                            model = model,
+                                            pipSupported = pipSupported,
+                                            onEnterPip = {
+                                                runCatching { enterPictureInPictureMode(buildPipParams(true)) }
+                                            },
+                                            onPickReplace = { pickerReplace.launch(arrayOf("audio/*", "video/*")) },
+                                            onPickAppend = { pickerAppend.launch(arrayOf("audio/*", "video/*")) },
+                                            onOpenTab = { page = it }
+                                        )
+                                    }
                                 }
                             }
                         }
-                        androidx.activity.compose.BackHandler(enabled=page!=0) { page=0 }
-                        if (page==1) Shelf(model) { page=0 }
-                        else if (s.items.isEmpty()) {
-                            Spacer(Modifier.height(64.dp))
-                            Text(stringResource(R.string.welcome))
-                        } else when(page) {
-                            2 -> TimerPanel(model.controls)
-                            3 -> Studio(s,model.controls)
-                            4 -> Editor(s)
-                            else -> {
-                                if (s.video && packageManager.hasSystemFeature("android.software.picture_in_picture")) {
-                                    TextButton(onClick={ runCatching { enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().build()) } }) {
-                                        Text(label("نافذة عائمة","Picture in picture"))
+                    }
+
+                    // Appearance, Language & Preferences ModalBottomSheet
+                    if (showSettingsSheet) {
+                        ModalBottomSheet(onDismissRequest = { showSettingsSheet = false }) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                Text(
+                                    txt("المظهر والإعدادات", "Appearance & Preferences"),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                // Themes
+                                Text(txt("السمة والألوان", "Theme"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SadaThemeMode.entries.forEach { mode ->
+                                        val selected = themeMode == mode
+                                        Surface(
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    themeMode = mode
+                                                    prefs.edit().putInt("theme_v2", mode.id).apply()
+                                                }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(28.dp)
+                                                        .clip(CircleShape)
+                                                        .background(mode.swatchSurface),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(14.dp)
+                                                            .clip(CircleShape)
+                                                            .background(mode.swatchPrimary)
+                                                    )
+                                                }
+                                                Text(
+                                                    txt(mode.ar, mode.en),
+                                                    modifier = Modifier.weight(1f),
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                )
+                                                if (selected) {
+                                                    Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                                PlayerPanel(s)
+
+                                // Language
+                                Text(txt("لغة الواجهة", "App Language"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    AppLanguage.entries.forEach { lang ->
+                                        FilterChip(
+                                            selected = language == lang,
+                                            onClick = {
+                                                language = lang
+                                                prefs.edit().putInt("lang", lang.id).apply()
+                                            },
+                                            label = { Text(txt(lang.ar, lang.en)) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+
+                                // Seek step
+                                Text(txt("مدة القفز للأمام والخلف", "Seek jump interval"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf(5, 10, 15, 30).forEach { step ->
+                                        FilterChip(
+                                            selected = model.controls.seekStepSeconds == step,
+                                            onClick = {
+                                                model.controls.seekStepSeconds = step
+                                                prefs.edit().putInt("seek_step", step).apply()
+                                            },
+                                            label = { Text(txt("$step ث", "${step}s")) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider()
+                                Text(
+                                    text = txt(
+                                        "صدى ${BuildConfig.VERSION_NAME} • أندرويد 12+ • معمارية 64-بت • بدون إنترنت",
+                                        "Sada ${BuildConfig.VERSION_NAME} • Android 12+ • 64-bit • Offline"
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(16.dp))
                             }
                         }
                     }
@@ -130,118 +413,71 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-private fun PlayerPanel(s: Screen) {
+private fun MiniPlayerBar(s: Screen, onExpand: () -> Unit) {
     val p = s.player ?: return
-    LazyColumn(Modifier.widthIn(max = 680.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            Text(s.items.getOrNull(s.index).orEmpty(), style = MaterialTheme.typography.titleLarge,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (s.video && !s.audioOnly) {
-                AndroidView(factory = { PlayerView(it).apply { useController = false } },
-                    update = { it.player = p }, onRelease = { it.player = null },
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16f/9f))
-            }
-            Transport(s)
-        }
-        item {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(s.audioOnly, {
-                    p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                        .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO,!s.audioOnly).build()
-                }, { Text(stringResource(R.string.music)) })
-                FilterChip(s.shuffle, { p.shuffleModeEnabled = !s.shuffle },
-                    { Text(stringResource(R.string.shuffle)) })
-                FilterChip(s.repeat != 0, { p.repeatMode = when(s.repeat) {
-                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE
-                    Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL
-                    else -> Player.REPEAT_MODE_OFF
-                } }, { Text(stringResource(listOf(R.string.off,R.string.one,R.string.all)[s.repeat])) })
-            }
-        }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-                Column(Modifier.padding(16.dp)) {
-                    Dial(R.string.speed,s.speed,.25f..4f) {
-                        p.playbackParameters = PlaybackParameters(QueuePolicy.parameter(it),s.pitch)
-                    }
-                    Dial(R.string.pitch,s.pitch,.5f..2f) {
-                        p.playbackParameters = PlaybackParameters(s.speed,QueuePolicy.parameter(it,true))
-                    }
-                    TextButton(onClick = { p.playbackParameters = PlaybackParameters.DEFAULT }) {
-                        Text(stringResource(R.string.reset))
-                    }
-                }
-            }
-        }
-        item { Text(stringResource(R.string.queue),style = MaterialTheme.typography.titleMedium) }
-        itemsIndexed(s.items) { index, title ->
-            val selected = index == s.index
-            Text("${index+1}   $title", Modifier.fillMaxWidth().clickable {
-                p.seekToDefaultPosition(index)
-                p.prepare()
-                p.play()
-            }.padding(vertical = 16.dp), color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-        }
-    }
-}
-
-@Composable
-private fun Dial(label: Int, value: Float, range: ClosedFloatingPointRange<Float>, change: (Float)->Unit) {
-    var draft by remember { mutableStateOf<Float?>(null) }
-    Text(stringResource(label) + "   %.2f×".format(draft ?: value))
-    Slider((draft ?: value).coerceIn(range), { draft = it }, valueRange = range,
-        onValueChangeFinished = { draft?.let(change); draft = null })
-}
-
-private fun clock(ms: Long): String {
-    val seconds = ms.coerceAtLeast(0) / 1000
-    return "%d:%02d".format(seconds / 60, seconds % 60)
-}
-
-@Composable
-private fun Transport(s: Screen) {
-    val p = s.player ?: return
-    var time by remember(p,s.index) { mutableLongStateOf(p.currentPosition) }
-    var duration by remember(p,s.index) { mutableLongStateOf(p.duration) }
-    var preview by remember(p,s.index) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(p,s.index,s.playing) {
+    var progress by remember(p, s.index) { mutableFloatStateOf(0f) }
+    LaunchedEffect(p, s.index, s.playing) {
         while (p.isConnected) {
-            time = p.currentPosition
-            duration = p.duration
+            val dur = p.duration
+            progress = if (dur > 0) (p.currentPosition.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
             delay(if (p.isPlaying) 500L else 1200L)
         }
     }
-    val seekLabel = stringResource(R.string.seek)
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        if (duration > 0) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(clock(preview?.toLong() ?: time))
-                Text(clock(duration))
-            }
-            Slider(value = preview ?: time.toFloat().coerceIn(0f,duration.toFloat()),
-                onValueChange = { preview = it }, valueRange = 0f..duration.toFloat(),
-                modifier = Modifier.semantics { contentDescription = seekLabel },
-                onValueChangeFinished = {
-                    preview?.let { time = it.toLong(); p.seekTo(time) }
-                    preview = null
-                })
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { p.seekToPreviousMediaItem() }, enabled = p.hasPreviousMediaItem()) {
-                Text(stringResource(R.string.previous))
-            }
-            Button(onClick = {
-                if (p.isPlaying) p.pause() else {
-                    if (p.playbackState == Player.STATE_ENDED) p.seekToDefaultPosition()
-                    if (p.playbackState == Player.STATE_IDLE) p.prepare()
-                    p.play()
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clickable(onClick = onExpand),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SadaBrandMark(playing = s.playing, modifier = Modifier.size(22.dp))
+                Text(
+                    text = s.items.getOrNull(s.index).orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = {
+                        if (p.isPlaying) p.pause() else {
+                            if (p.playbackState == Player.STATE_ENDED) p.seekToDefaultPosition()
+                            if (p.playbackState == Player.STATE_IDLE) p.prepare()
+                            p.play()
+                        }
+                    },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = if (s.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(if (s.playing) R.string.pause else R.string.play),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
                 }
-            }) { Text(stringResource(if (s.playing) R.string.pause else R.string.play)) }
-            TextButton(onClick = { p.seekToNextMediaItem() }, enabled = p.hasNextMediaItem()) {
-                Text(stringResource(R.string.next))
+                IconButton(
+                    onClick = { p.seekToNextMediaItem() },
+                    enabled = p.hasNextMediaItem(),
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.next))
+                }
             }
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp),
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
         }
     }
 }

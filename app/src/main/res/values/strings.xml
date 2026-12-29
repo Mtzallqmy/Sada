@@ -1,4 +1,5 @@
 <resources>
+    <string name="app_name">صدى – Sada</string>
     <string name="connection_error">Playback service unavailable. Reopen Sada.</string>
     <string name="import_error">Some files were skipped. Select up to 200 different audio or video documents with persistent access.</string>
     <string name="decode_error">Cannot play this file. Check access or try another format.</string>

@@ -22,20 +22,33 @@ class Playback : MediaSessionService(), Player.Listener {
     private val saves = Channel<Cursor>(Channel.CONFLATED)
     private var heartbeat: Job? = null
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        val attributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
         engine = ExoPlayer.Builder(this)
-            .setAudioAttributes(AudioAttributes.DEFAULT, true)
+            .setAudioAttributes(attributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
+            .setSeekBackIncrementMs(10_000L)
+            .setSeekForwardIncrementMs(10_000L)
             .build()
         controls.attach(engine)
-        ticker = scope.launch { while (isActive) { controls.tick(); delay(if (controls.segment != null) 60L else 250L) } }
+        ticker = scope.launch {
+            while (isActive) {
+                controls.tick()
+                delay(if (controls.segment != null) 60L else 250L)
+            }
+        }
         engine.addListener(this)
         session = MediaSession.Builder(this, engine)
             .setCallback(object : MediaSession.Callback {
                 override fun onAddMediaItems(
-                    mediaSession: MediaSession, controller: MediaSession.ControllerInfo,
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
                     mediaItems: List<MediaItem>
                 ): ListenableFuture<List<MediaItem>> {
                     if (controller.uid != applicationInfo.uid || mediaItems.size > QueuePolicy.LIMIT ||
@@ -67,8 +80,12 @@ class Playback : MediaSessionService(), Player.Listener {
     }
 
     override fun onEvents(player: Player, events: Player.Events) {
-        if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_POSITION_DISCONTINUITY,
-                Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_PLAYBACK_STATE_CHANGED)) save()
+        if (events.containsAny(
+                Player.EVENT_IS_PLAYING_CHANGED,
+                Player.EVENT_POSITION_DISCONTINUITY,
+                Player.EVENT_MEDIA_ITEM_TRANSITION,
+                Player.EVENT_PLAYBACK_STATE_CHANGED
+            )) save()
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
