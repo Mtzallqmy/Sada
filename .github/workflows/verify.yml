@@ -12,10 +12,10 @@ jobs:
           java-version: '17'
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew testDebugUnitTest lintDebug compileDebugAndroidTestKotlin assemblePreview
+      - run: ./gradlew testDebugUnitTest lintDebug compileDebugAndroidTestKotlin assemblePreview assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: Sada-preview
+          name: Sada-arm64-v8a-preview
           path: app/build/outputs/apk/preview/*.apk
           if-no-files-found: error
   playback:
@@ -23,7 +23,7 @@ jobs:
     needs: checks
     strategy:
       matrix:
-        api: [26, 35]
+        api: [31, 35]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

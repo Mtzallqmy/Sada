@@ -1,4 +1,5 @@
 <resources>
+    <string name="app_name">صدى</string>
     <string name="connection_error">تعذّر الاتصال بخدمة التشغيل. أعد فتح صدى.</string>
     <string name="import_error">تعذّرت إضافة بعض الملفات. اختر حتى ٢٠٠ ملف صوت أو فيديو مختلف يتيح الوصول المستمر.</string>
     <string name="decode_error">تعذّر التشغيل. تحقّق من إذن الوصول أو جرّب صيغة أخرى.</string>
